@@ -21,9 +21,26 @@ class AttendanceCalculator
      */
     public function processEmployeeAttendance(Employee $employee, Carbon $date): Attendance
     {
+        // Normalize person_id for comparison (remove leading zeros)
+        $employeePersonId = trim($employee->hikvision_person_id);
+        $normalizedEmployeeId = ltrim($employeePersonId, '0');
+        if (empty($normalizedEmployeeId)) {
+            $normalizedEmployeeId = '0';
+        }
+        
         // Get all logs for this employee on this date
-        $logs = HikLog::where('person_id', $employee->hikvision_person_id)
-            ->whereDate('authentication_date', $date->format('Y-m-d'))
+        // Match both with and without leading zeros (e.g., "00000017" matches "17" and "00000017")
+        $logs = HikLog::whereDate('authentication_date', $date->format('Y-m-d'))
+            ->where(function($query) use ($employeePersonId, $normalizedEmployeeId) {
+                // Exact match
+                $query->where('person_id', $employeePersonId)
+                      // Match without leading zeros
+                      ->orWhere('person_id', $normalizedEmployeeId)
+                      // Match with leading zeros (8 digits)
+                      ->orWhere('person_id', str_pad($normalizedEmployeeId, 8, '0', STR_PAD_LEFT))
+                      // Match with leading zeros (9 digits)
+                      ->orWhere('person_id', str_pad($normalizedEmployeeId, 9, '0', STR_PAD_LEFT));
+            })
             ->orderBy('authentication_datetime')
             ->get();
 
